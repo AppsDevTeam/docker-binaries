@@ -1,0 +1,14 @@
+#!/bin/bash
+
+path=$(dirname "$(readlink "$0" || echo "$0")")/..
+
+source "$path/include/env"
+
+USER="$RUN_UID:$RUN_GID"
+
+# HOME složku nastavíme na /tmp, aby si v ní mohl vytvořit .config složku i user, který v kontejneru nemá svoji domovskou složku.
+docker run --rm -i \
+    --user "$USER" \
+    --volume "$REALPATH:/data" \
+    --env HOME=/tmp \
+    digitallyseamless/nodejs-bower-grunt bower "$@"

@@ -1,0 +1,17 @@
+# Pod kým má běžet proces v kontejneru: vždy pod tím, kdo obálku zavolal, nikdy
+# pod nikým jiným. Nastaví RUN_UID, RUN_GID a RUN_USER.
+#
+# Pod sudo je to SUDO_UID/SUDO_GID/SUDO_USER: sudo je nastavuje vždy a přepíše
+# hodnotu z prostředí, takže je volající nepodstrčí ani s `-E`/SETENV. Bez sudo
+# je to aktuální uživatel procesu. `logname` se záměrně nepoužívá: bez tty
+# (deployer přes ssh, cron, CI) vrátí prázdno a po `su` vrací původně
+# přihlášeného člověka, ne toho, kdo obálku pouští.
+if [ -n "$SUDO_UID" ]; then
+	RUN_UID=$SUDO_UID
+	RUN_GID=$SUDO_GID
+	RUN_USER=$SUDO_USER
+else
+	RUN_UID=$(id -u)
+	RUN_GID=$(id -g)
+	RUN_USER=$(id -un)
+fi

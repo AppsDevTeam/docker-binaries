@@ -1,0 +1,82 @@
+# Jednorázový `docker run` nad image $image, společné pro `dr` a `composer`.
+# Očekává načtený include/env a include/project-root. Obálka zavolá adt_run_check, připraví
+# si případné další mounty a pak adt_run "$@". Proměnné:
+#   image    - celý název image, volající ho už ověřil (nesmí jít podstrčit libovolný)
+#   pull     - --pull pro docker run (never = image musí na hostu existovat)
+#   run_opts - pole dalších voleb docker run, které skládá obálka (nikdy ne volající)
+#   run_env  - all: .env a proměnné volajícího jako u `de`; jinak do kontejneru nejde nic z nich
+# Všechno v "$@" je příkaz pro kontejner, do flagů dockeru se nedostane.
+#
+# Stavěné tak, aby obálky šlo povolit v sudoers bez hesla (stejně jako `de`) a přitom
+# volající nemohl ovlivnit nic z parametrů `docker run`:
+#
+#   - `docker compose` se tu záměrně nevolá vůbec: compose soubor leží v adresáři
+#     volajícího a přes `build.context`, `additional_contexts` nebo `secrets` by
+#     daemon (root) přečetl libovolný soubor hostu.
+#   - proces v kontejneru běží pod UID:GID volajícího (SUDO_UID/SUDO_GID), nikdy
+#     pod rootem - `-u` přebije i USER z image
+#   - mountuje se jen aktuální adresář, a jen když leží v PROJECT_ROOT, který volající
+#     vlastní (nedá se tedy podstrčit `PROJECT_ROOT=/`). Celý PROJECT_ROOT ne: na serveru
+#     je to domovský adresář účtu (~/.ssh s klíčem k produkčním secrets, ~/docker/.env)
+#     nebo deploy root se všemi releasy a jejich .env. .env, .composer a .ssh aktuálního
+#     adresáře jsou v kontejneru překryté (adt_hide_secrets).
+#   - --cap-drop ALL, --security-opt no-new-privileges, --read-only (zápis jen do
+#     mountu a tmpfs /tmp), --pids-limit, bez host network/pid, bez docker socketu
+#
+# Pracovní adresář má v kontejneru stejnou cestu jako dřív při mountu celého PROJECT_ROOT:
+# PROJECT_ROOT → /var/www/html, podadresář zůstává (/srv/projekt/releases/27 →
+# /var/www/html/releases/27), jen nad ním už nic z PROJECT_ROOT není.
+
+adt_run_check() {
+	local name
+	name=$(basename "$0")
+
+	# Root bez sudo je tady chyba, ne fallback: vendor by pak patřil rootu a deploy
+	# uživatel by ho příště nepřepsal.
+	if [ -z "$SUDO_UID" ] && [ "$RUN_UID" = "0" ]; then
+		echo "$name: běžím jako root bez sudo, kontejner pod rootem nespustím - volej přes sudo nebo jako běžný uživatel" >&2
+		exit 1
+	fi
+
+	if [ -z "$PROJECT_NAME" ]; then
+		echo "$name: v .env chybí PROJECT_NAME" >&2
+		exit 1
+	fi
+	adt_require_own_project_root
+
+	ADT_PROJECT_ROOT=$(realpath "$PROJECT_ROOT") || exit 1
+	ADT_CONTAINER_WORKDIR="/var/www/html${REALPATH#"$ADT_PROJECT_ROOT"}"
+}
+
+adt_run() {
+	local use_tty env_opts i
+	use_tty=
+	test -t 0 && use_tty="-t"
+
+	env_opts=()
+	if [ "$run_env" = all ]; then
+		IFS=$'\n' read -rd '' -a envs <<< "$envs"
+		for i in "${!envs[@]}"; do
+			env_opts+=(--env="${envs[$i]}")
+		done
+		env_opts+=(--env-file="$REALPATH/.env")
+	fi
+
+	adt_hide_secrets "$ADT_CONTAINER_WORKDIR"
+
+	# -i: aby se předal STDIN
+	exec docker run --rm -i ${use_tty} \
+		--pull="$pull" \
+		-u "$RUN_UID:$RUN_GID" \
+		--cap-drop ALL \
+		--security-opt no-new-privileges \
+		--pids-limit 512 \
+		--read-only \
+		--tmpfs /tmp:rw,mode=1777,size=512m \
+		"${env_opts[@]}" \
+		-v "$REALPATH:$ADT_CONTAINER_WORKDIR" \
+		"${ADT_HIDE[@]}" \
+		"${run_opts[@]}" \
+		-w "$ADT_CONTAINER_WORKDIR" \
+		"$image" "$@"
+}

@@ -1,0 +1,35 @@
+#!/bin/bash
+
+path=$(dirname "$(readlink "$0" || echo "$0")")/..
+
+source "$path/include/user"
+
+REALPATH=$(realpath "$PWD")
+
+# Do kontejneru jdou jen privátní SSH klíče, kterými age (SSH příjemci v .sops.yaml) dešifruje -
+# ne celé ~/.ssh (config, known_hosts, sockety otevřených spojení, další klíče). Bez sítě:
+# SOPS pracuje jen se soubory, takže ani podvržený image nemá kam klíč poslat.
+#
+# SOPS_AGE_SSH_PRIVATE_KEY_FILE (odemčená kopie klíče s heslem od bin/sops-unlocked z adt/make - sops
+# v kontejneru bez tty se na heslo zeptat neumí) jen bez sudo: pod sudo -E by volající rootem
+# připojil libovolný soubor.
+keys=()
+if [ -n "$SOPS_AGE_SSH_PRIVATE_KEY_FILE" ] && [ -z "$SUDO_USER" ]; then
+    key=$(realpath "$SOPS_AGE_SSH_PRIVATE_KEY_FILE" 2>/dev/null) && [ -f "$key" ] \
+        && [[ "$key" =~ ^/[^[:space:]:,]*$ ]] \
+        || { echo "sops: SOPS_AGE_SSH_PRIVATE_KEY_FILE=$SOPS_AGE_SSH_PRIVATE_KEY_FILE neexistuje nebo má nepovolený tvar" >&2; exit 1; }
+    keys+=(-v "$key:/home/sops/.ssh/sops-key:ro" -e SOPS_AGE_SSH_PRIVATE_KEY_FILE=/home/sops/.ssh/sops-key)
+else
+    for key in id_ed25519 id_rsa; do
+        [ -f "$HOME/.ssh/$key" ] && keys+=(-v "$HOME/.ssh/$key:/home/sops/.ssh/$key:ro")
+    done
+fi
+
+docker run --rm -i \
+    --network none \
+    -u "$RUN_UID:$RUN_GID" \
+    -e HOME=/home/sops \
+    -v "$REALPATH:/usr/src/app" \
+    "${keys[@]}" \
+    -w /usr/src/app \
+    ghcr.io/getsops/sops:v3.13.0 "$@"

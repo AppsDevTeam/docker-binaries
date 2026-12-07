@@ -1,0 +1,10 @@
+#!/bin/bash
+
+path=$(dirname "$(readlink "$0" || echo "$0")")/..
+
+source "$path/include/env"
+adt_require_own_project
+
+USE_TTY=
+test -t 0 && USE_TTY="-t"
+docker exec -i ${USE_TTY} "${PROJECT_NAME}_redis" redis-cli "$@"

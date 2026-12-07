@@ -1,0 +1,11 @@
+#!/bin/bash
+
+path=$(dirname "$(readlink "$0" || echo "$0")")/..
+
+source "$path/include/env"
+
+docker run --rm -i \
+    -u "$RUN_UID:$RUN_GID" \
+    -v "$REALPATH:/usr/src/app" \
+    -w /usr/src/app \
+    appsdevteam/wget wget "$@"

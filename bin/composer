@@ -1,0 +1,68 @@
+#!/bin/bash
+#
+# composer - composer projektu.
+#
+# S PHP_IMAGE v .env (tag appsdevteam/php bez varianty: verze a revize, doporučeně i datum
+# buildu, např. `PHP_IMAGE=8.5.12-5-20261105`) běží v jednorázovém kontejneru nad sdíleným
+# image appsdevteam/php:${PHP_IMAGE}-composer (repo AppsDevTeam/docker-php): od revize 5
+# runtime image composer nemá. Image si stáhne sám, projekt ho nebuildí ani netaguje.
+# Stejná PHP_IMAGE je ve FROM Dockerfile projektu, takže composer i runtime mají vždy
+# stejnou verzi PHP.
+#
+# Bezpečnost (sudoers bez hesla) viz include/run. Volající si nemůže vybrat image:
+# PHP_IMAGE musí být jen verze, revize a volitelně datum, zbytek názvu je pevný a do
+# appsdevteam/php pushuje jen CI repa docker-php.
+#
+# Bez PHP_IMAGE původní chování: composer v běžícím PHP kontejneru projektu (`de php`),
+# pro projekty na starších revizích, které composer v runtime ještě mají.
+
+path=$(dirname "$(readlink "$0" || echo "$0")")/..
+
+php_image=${PHP_IMAGE-$(sed -n 's/^PHP_IMAGE=//p' .env 2>/dev/null | tail -n 1 | tr -d "\"'")}
+
+if [ -z "$php_image" ]; then
+	# COMPOSER_HOME přes env v kontejneru: `envs` include/env v de vždy vynuluje (SEC-002, 3.16) -
+	# composer pak běžel s HOME=/, bez auth.json k privátním repům
+	exec de php env COMPOSER_HOME=/var/www/html/.composer php -d "disable_functions=exec,passthru,shell_exec,system,popen,parse_ini_file,show_source,pcntl_exec" /usr/local/bin/composer "$@"
+fi
+
+if ! [[ "$php_image" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+(-[0-9]{8})?$ ]]; then
+	echo "composer: PHP_IMAGE=$php_image není ve tvaru <verze PHP>-<revize>[-<YYYYMMDD>] (např. 8.5.12-5-20261105)" >&2
+	exit 1
+fi
+
+source "$path/include/env"
+source "$path/include/project-root"
+source "$path/include/run"
+adt_run_check
+
+image="appsdevteam/php:${php_image}-composer"
+pull=missing
+
+# Skripty a pluginy balíčků (allow-plugins, post-install-cmd a kód vendoru, který spouští) běží
+# v procesu composeru, takže auth.json vidí vždy - composer ho potřebuje ke stažení privátních
+# balíčků. Proto je COMPOSER_HOME jen pro čtení (podvržený config.json nebo auth.json by platil
+# pro další instalace a releasy) a zapisovat jde jen do cache. Mimo /var/www/html, aby ho
+# nepřekrylo schování .composer pracovního adresáře, když je to sám PROJECT_ROOT (lokálně, CI).
+adt_own_project_subdir .composer
+composer_home=$ADT_SUBDIR
+adt_own_project_subdir .composer/cache
+run_opts=(
+	-v "$composer_home:/composer:ro"
+	-v "$ADT_SUBDIR:/composer/cache"
+	--env COMPOSER_HOME=/composer
+)
+
+# Z prostředí jen proměnné composeru (COMPOSER_AUTH, COMPOSER_ROOT_VERSION ...), jménem - hodnota
+# není na příkazové řádce. Ne .env ani zbytek prostředí: v deployi je to celý dešifrovaný .env
+# releasu (make ho exportuje) a composer z něj nic nepotřebuje. COMPOSER_RUNTIME_BIN_DIR je cesta
+# na hostu (nastavuje ji proxy ve vendor/bin).
+while IFS= read -r env_name; do
+	case "$env_name" in
+		COMPOSER_HOME|COMPOSER_CACHE_DIR|COMPOSER_RUNTIME_BIN_DIR) ;;
+		COMPOSER_*) run_opts+=(--env "$env_name") ;;
+	esac
+done < <(compgen -e)
+run_env=
+
+adt_run "$@"

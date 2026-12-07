@@ -1,0 +1,12 @@
+#!/bin/bash
+
+path=$(dirname "$(readlink "$0" || echo "$0")")/..
+
+source "$path/include/env"
+
+docker run --rm -i \
+    -u "$RUN_UID:$RUN_GID" \
+    -v "$PROJECT_ROOT:/repo" \
+    -w /repo \
+    --env HOME=/repo/.phive \
+    hyperized/phive phive "$@"

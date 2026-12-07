@@ -1,0 +1,3 @@
+#!/bin/bash
+
+CONTAINER_PROJECT_ROOT=/ de mysql mysql "$@"

@@ -1,0 +1,50 @@
+#!/bin/bash
+
+path=$(dirname "$(readlink "$0" || echo "$0")")/..
+
+source "$path/include/env"
+
+if [ -z "$CONTAINER_PROJECT_ROOT" ]; then
+  if [[ "$REALPATH" =~ ^/srv/$PROJECT_NAME/project ]]; then
+    # JEDEN PROJEKT NOVA STRUKTURA
+    # /srv/appsdevteam/project/releases/27
+    # /var/www/html/releases/27
+    # hostovskou cast cesty smazeme
+    CONTAINER_PROJECT_ROOT=$(sed "s|/srv/$PROJECT_NAME/project|/var/www/html|g" <<< "$REALPATH")
+  elif [[ "$REALPATH" =~ ^/srv/$PROJECT_NAME ]]; then
+    # JEDEN PROJEKT
+    # /srv/sz-crm/releases/27
+    # /var/www/html/releases/27
+    # hostovkou cast cesty nahradime za kontejnerovou
+    CONTAINER_PROJECT_ROOT=$(sed "s|/srv/$PROJECT_NAME|/var/www/html|g" <<< "$REALPATH")
+  else
+    # LOCALHOST
+    # /Users/thorewi/Development/php/knt.svet-zdravi.loc
+    # /var/www/html
+    CONTAINER_PROJECT_ROOT=/var/www/html
+  fi
+fi
+
+USE_TTY=
+test -t 0 && USE_TTY="-t"
+
+CONTAINER_NAME=$1
+shift
+# Jméno služby jde do jména kontejneru ${PROJECT_NAME}_<služba> - jen jednoduchý název
+if ! [[ "$CONTAINER_NAME" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
+	echo "de: neplatný název kontejneru '$CONTAINER_NAME'" >&2
+	exit 1
+fi
+adt_require_own_project
+adt_require_own_object container "${PROJECT_NAME}_${CONTAINER_NAME}"
+
+# we have to cast string to array to properly work in docker command below
+IFS=$'\n' read -rd '' -a envs <<< "$envs"
+env_opts=()
+# because of possible spaces in env variables we have to loop through indices instead of values
+for i in ${!envs[@]}; do
+	env_opts+=(--env="${envs[$i]}")
+done
+
+# -i: aby se předal STDIN, například kvůli `php -R`
+docker exec -i ${USE_TTY} "${env_opts[@]}" --env-file="$REALPATH/.env" -w "$CONTAINER_PROJECT_ROOT" "${PROJECT_NAME}_${CONTAINER_NAME}" "$@"

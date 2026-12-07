@@ -1,0 +1,34 @@
+{
+    "name": "adt/docker-binaries",
+    "type": "library",
+    "description": "Binaries executing commands in docker containers",
+    "keywords": [
+        "docker"
+    ],
+    "license": "MIT",
+    "homepage": "https://www.appsdevteam.com",
+    "authors": [
+        {
+            "name": "Apps Dev Team",
+            "homepage": "https://www.appsdevteam.com",
+            "email": "hello@appsdevteam.com"
+        }
+    ],
+    "bin": [
+        "bin/bower",
+        "bin/composer",
+        "bin/de",
+        "bin/dr",
+        "bin/keydb-cli",
+        "bin/mysql",
+        "bin/mysqldump",
+        "bin/npm",
+        "bin/phive",
+        "bin/php",
+        "bin/redis-cli",
+        "bin/sops",
+        "bin/wget",
+        "bin/yarn",
+        "bin/yarn3"
+    ]
+}

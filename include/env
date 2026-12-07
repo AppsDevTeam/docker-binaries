@@ -1,0 +1,91 @@
+if [ ! -f "$PWD/.env" ]; then
+	echo ".env file does not exist, exiting!"
+	exit 1
+fi
+
+# https://github.com/bashup/dotenv
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/dotenv"
+
+.env -f "$PWD/.env" parse
+# we have to copy the array, because it's changed everytime ".env" is called
+parsed=("${REPLY[@]}")
+
+# Obálky běží přes sudo (s SETENV): proměnné, které čtou, se nastavují vždy tady, z prostředí volajícího
+# se nic nepřevezme (USE_TTY="--privileged -u 0" by jinak skončilo v příkazu docker)
+envs=
+USE_TTY=
+NETWORK=
+
+# because of possible spaces in env variables we have to loop through indices instead of values
+for i in ${!parsed[@]}; do
+	IFS='=' read -r ENV_NAME ENV_VALUE <<< "${parsed[$i]}"
+	# jméno jde do nepřímé expanze ${!ENV_NAME}, která vyhodnotí i index pole s $(...) - pod sudo jako root
+	if ! [[ "$ENV_NAME" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+		echo "$(basename "$0"): .env obsahuje neplatné jméno proměnné" >&2
+		exit 1
+	fi
+	# https://stackoverflow.com/questions/3601515/how-to-check-if-a-variable-is-set-in-bash
+	if [ ! -z ${!ENV_NAME+x} ]; then
+		# in this case we set env variable over shell or we are inside makefile
+		envs+="
+$ENV_NAME=${!ENV_NAME}"
+	else
+		# Z .env se do procesu obálky exportují jen proměnné, které obálky samy potřebují
+		# (do kontejneru jde celý .env přes --env-file). Obálky běží i přes sudo a .env
+		# patří volajícímu - export všeho by mu dovolil podstrčit rootu LD_PRELOAD, PATH,
+		# BASH_ENV apod.
+		case "$ENV_NAME" in
+			PROJECT_NAME|PROJECT_ROOT|CONTAINER_PROJECT_ROOT|NODE_VERSION|FONTAWESOME_NPM_TOKEN|COMPOSER_*)
+				.env -f "$PWD/.env" export $ENV_NAME ;;
+		esac
+	fi
+done
+
+# Hodnoty, které obálky skládají do příkazu docker, musí mít bezpečný tvar - nezáleží na tom,
+# jestli přišly z .env, nebo z prostředí (sudo -E). Mezera nebo dvojtečka by z hodnoty udělala
+# další volbu docker (-u 0 --privileged) nebo jiný mount.
+adt_check() { # jméno, hodnota, regex
+	[ -z "$2" ] || [[ "$2" =~ $3 ]] || { echo "$(basename "$0"): $1=$2 má nepovolený tvar" >&2; exit 1; }
+}
+adt_check PROJECT_NAME "$PROJECT_NAME" '^[A-Za-z0-9][A-Za-z0-9_.-]*$'
+adt_check PROJECT_ROOT "$PROJECT_ROOT" '^/[A-Za-z0-9_./-]*$'
+adt_check CONTAINER_PROJECT_ROOT "$CONTAINER_PROJECT_ROOT" '^/[A-Za-z0-9_./-]*$'
+# tag, volitelne pripnuty digestem (26.13.1@sha256:...)
+adt_check NODE_VERSION "$NODE_VERSION" '^[A-Za-z0-9][A-Za-z0-9_.-]*(@sha256:[0-9a-f]{64})?$'
+
+REALPATH=$(realpath "$PWD")
+adt_check REALPATH "$REALPATH" '^/[^[:space:]:,]*$'
+source "$(dirname "${BASH_SOURCE[0]}")/user"
+
+# Pod sudo smí účet pracovat jen s kontejnery vlastního projektu: PROJECT_NAME (z .env volajícího
+# nebo z prostředí) musí být jeho účet. Výjimka pro administrátory (sudo, wheel, admin) a roota.
+# Kontejner nebo image patří compose projektu PROJECT_NAME (dupd i adt/make spouští compose s -p <projekt>):
+# název <projekt>_<služba> nestačí, projekt foo by přes službu "bar_php" sáhl na foo_bar_php projektu foo_bar.
+adt_require_own_object() { # container|image, název
+	local project
+	# jen pod sudo: bez něj má volající docker sám a obálka mu nic navíc nedá (CI spouští compose bez -p)
+	if [ -z "$SUDO_USER" ] || [ "$SUDO_USER" = root ] \
+		|| id -Gn "$SUDO_USER" 2>/dev/null | tr ' ' '\n' | grep -qxE 'sudo|wheel|admin'; then
+		return 0
+	fi
+	project=$(docker "$1" inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$2" 2>/dev/null) || {
+		echo "$(basename "$0"): $1 $2 neexistuje" >&2
+		exit 1
+	}
+	if [ "$project" != "$PROJECT_NAME" ]; then
+		echo "$(basename "$0"): $1 $2 nepatří projektu $PROJECT_NAME" >&2
+		exit 1
+	fi
+}
+
+adt_require_own_project() {
+	if [ -z "$PROJECT_NAME" ]; then
+		echo "$(basename "$0"): v .env chybí PROJECT_NAME" >&2
+		exit 1
+	fi
+	if [ -n "$SUDO_USER" ] && [ "$SUDO_USER" != root ] && [ "$PROJECT_NAME" != "$SUDO_USER" ] \
+		&& ! id -Gn "$SUDO_USER" 2>/dev/null | tr ' ' '\n' | grep -qxE 'sudo|wheel|admin'; then
+		echo "$(basename "$0"): PROJECT_NAME=$PROJECT_NAME nepatří účtu $SUDO_USER - pod sudo jen vlastní projekt" >&2
+		exit 1
+	fi
+}

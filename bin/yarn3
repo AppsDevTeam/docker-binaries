@@ -1,0 +1,30 @@
+#!/bin/bash
+
+path=$(dirname "$(readlink "$0" || echo "$0")")/..
+
+source "$path/include/env"
+source "$path/include/project-root"
+adt_require_own_project_root
+
+# YARN_GLOBAL_FOLDER sjednocuje global cache s project cache mountem — viz komentar v bin/yarn
+# (u Yarn 3 je to hlavne konzistence, mirror chovani ma az Yarn 4)
+command="mkdir -p .yarn && cp /usr/src/yarn.cjs .yarn/ && YARN_CACHE_FOLDER=/usr/src/project/.yarn/cache YARN_GLOBAL_FOLDER=/usr/src/project/.yarn node /usr/src/yarn.cjs \"\$@\""
+
+USE_TTY=
+test -t 0 && USE_TTY="-t"
+
+# Jen adresář volajícího bez secrets a cache Yarnu, ne celý PROJECT_ROOT - viz bin/yarn
+adt_own_project_subdir .yarn
+adt_hide_secrets /usr/src/app
+
+docker run --rm -i ${USE_TTY} -u "$RUN_UID:$RUN_GID" \
+    --cap-drop ALL --security-opt no-new-privileges \
+    -v "$ADT_SUBDIR:/usr/src/project/.yarn" \
+    -v "$path/lib/yarn-3.2.0.cjs:/usr/src/yarn.cjs" \
+    -v "$REALPATH:/usr/src/app" \
+    "${ADT_HIDE[@]}" \
+    -w /usr/src/app \
+    ${YARN_ENABLE_SCRIPTS:+--env YARN_ENABLE_SCRIPTS} \
+    ${YARN_ENABLE_IMMUTABLE_INSTALLS:+--env YARN_ENABLE_IMMUTABLE_INSTALLS} \
+    "node:${NODE_VERSION:-current}" \
+    bash -c "$command" bash "$@"

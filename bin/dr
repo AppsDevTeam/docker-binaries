@@ -1,0 +1,42 @@
+#!/bin/bash
+#
+# dr - jednorázový `docker run` nad předem postaveným image projektu.
+#
+#   dr <image> [args...]
+#   dr playwright test     → docker run ... ${PROJECT_NAME}_playwright test
+#
+# Obdoba `de` (docker exec do běžícího kontejneru) pro nástroje, které nemají běžet
+# trvale: kontejner se spustí, udělá svoje a smaže se (--rm). Composer má vlastní
+# obálku `composer` nad sdíleným image (bez buildu a tagování v projektu).
+#
+# Image je vždy ${PROJECT_NAME}_<image> a musí na hostu už existovat (--pull=never);
+# staví ho správce přes `docker compose build`, ne tento skript - volající si tak
+# nemůže vybrat, co se spustí. Zbytek bezpečnostních omezení (sudoers bez hesla)
+# viz include/run.
+
+path=$(dirname "$(readlink "$0" || echo "$0")")/..
+
+source "$path/include/env"
+source "$path/include/project-root"
+source "$path/include/run"
+adt_require_own_project
+adt_run_check
+
+image_suffix=$1
+if [ -z "$image_suffix" ]; then
+	echo "dr: použití: dr <image> [args...]" >&2
+	exit 1
+fi
+shift
+
+image="${PROJECT_NAME}_${image_suffix}"
+if ! docker image inspect "$image" > /dev/null 2>&1; then
+	echo "dr: image $image na tomto stroji neexistuje - postav ho přes docker compose (např. make docker-upd), dr image nestaví ani nestahuje" >&2
+	exit 1
+fi
+adt_require_own_object image "$image"
+pull=never
+run_env=all
+run_opts=()
+
+adt_run "$@"

@@ -1,0 +1,70 @@
+# Ověří PROJECT_ROOT před mountem do kontejneru (obálky běží i přes sudo, docker daemon
+# mountuje jako root): volající ho musí vlastnit a aktuální adresář v něm musí ležet. Jinak
+# by si přes .env nebo prostředí připojil cizí adresář. Očekává načtený include/env.
+adt_require_own_project_root() {
+	local name project_root owner_uid
+	name=$(basename "$0")
+	if [ -z "$PROJECT_ROOT" ]; then
+		echo "$name: v .env chybí PROJECT_ROOT" >&2
+		exit 1
+	fi
+	project_root=$(realpath "$PROJECT_ROOT") || exit 1
+	case "$REALPATH/" in
+		"$project_root"/*) ;;
+		*)
+			echo "$name: aktuální adresář $REALPATH neleží v PROJECT_ROOT ($project_root)" >&2
+			exit 1
+			;;
+	esac
+	owner_uid=$(stat -c %u "$project_root" 2>/dev/null || stat -f %u "$project_root") || exit 1
+	if [ "$owner_uid" != "$RUN_UID" ]; then
+		echo "$name: PROJECT_ROOT ($project_root) vlastní UID $owner_uid, ne UID $RUN_UID - mountuje se jen vlastní adresář" >&2
+		exit 1
+	fi
+}
+
+# Podadresář PROJECT_ROOT (cache nástroje), který se místo celého PROJECT_ROOT mountuje do kontejneru.
+# Chybějící založí pod volajícím (pod sudo runuser - root by ho založil sobě), pak ověří, že je to
+# adresář uvnitř PROJECT_ROOT vlastněný volajícím (ne symlink ven). Cestu vrátí v ADT_SUBDIR.
+adt_own_project_subdir() {
+	local name project_root dir owner_uid
+	name=$(basename "$0")
+	project_root=$(realpath "$PROJECT_ROOT") || exit 1
+	if [ ! -e "$project_root/$1" ] && [ ! -L "$project_root/$1" ]; then
+		if [ "$(id -u)" = "$RUN_UID" ]; then
+			mkdir -p -- "$project_root/$1" || exit 1
+		else
+			runuser -u "$RUN_USER" -- mkdir -p -- "$project_root/$1" || exit 1
+		fi
+	fi
+	dir=$(realpath "$project_root/$1") || exit 1
+	case "$dir" in
+		"$project_root"/*) ;;
+		*)
+			echo "$name: $project_root/$1 vede mimo PROJECT_ROOT ($dir)" >&2
+			exit 1
+			;;
+	esac
+	owner_uid=$(stat -c %u "$dir" 2>/dev/null || stat -f %u "$dir") || exit 1
+	if [ ! -d "$dir" ] || [ "$owner_uid" != "$RUN_UID" ]; then
+		echo "$name: $dir není adresář vlastněný UID $RUN_UID" >&2
+		exit 1
+	fi
+	ADT_SUBDIR=$dir
+}
+
+# Volby docker run, které v kontejneru překryjí secrets v adresáři volajícího namountovaném na $1:
+# .env (dešifrované secrets projektu, na serveru produkční), .composer (auth.json s tokeny), .ssh.
+# Install a build skripty npm balíčků je tak nepřečtou. Překrývá se jen to, co existuje - chybějící
+# cíl mountu by docker založil v adresáři volajícího jako root. Výsledek v poli ADT_HIDE.
+adt_hide_secrets() {
+	local f
+	ADT_HIDE=()
+	for f in .env .composer .ssh; do
+		if [ -d "$REALPATH/$f" ]; then
+			ADT_HIDE+=(--mount "type=tmpfs,destination=$1/$f,tmpfs-size=1m")
+		elif [ -e "$REALPATH/$f" ] || [ -L "$REALPATH/$f" ]; then
+			ADT_HIDE+=(-v "/dev/null:$1/$f:ro")
+		fi
+	done
+}
