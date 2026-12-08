@@ -41,6 +41,41 @@ $ENV_NAME=${!ENV_NAME}"
 	fi
 done
 
+# Řádky .env jako KEY=hodnota pro docker --env-file, hodnoty jako env_file docker compose: 'jednoduché' doslova,
+# "dvojité" s \" a \\, bez uvozovek do komentáře ( #). Bez interpolace $VAR.
+adt_env_normalize() { # soubor
+	awk '
+	{
+		line = $0
+		sub(/^[ \t]+/, "", line); sub(/[ \t\r]+$/, "", line)
+		if (line == "" || substr(line, 1, 1) == "#") next
+		sub(/^export[ \t]+/, "", line)
+		i = index(line, "="); if (!i) next
+		key = substr(line, 1, i - 1); sub(/[ \t]+$/, "", key)
+		if (key !~ /^[A-Za-z_][A-Za-z0-9_.]*$/) next
+		v = substr(line, i + 1); sub(/^[ \t]+/, "", v)
+		q = substr(v, 1, 1)
+		if (q == "\047") {
+			j = index(substr(v, 2), "\047"); if (j) v = substr(v, 2, j - 1)
+		} else if (q == "\"") {
+			out = ""; closed = 0
+			for (k = 2; k <= length(v); k++) {
+				c = substr(v, k, 1)
+				if (c == "\\" && k < length(v)) {
+					n = substr(v, k + 1, 1)
+					if (n == "\"" || n == "\\") { out = out n; k++; continue }
+				}
+				if (c == "\"") { closed = 1; break }
+				out = out c
+			}
+			if (closed) v = out
+		} else {
+			sub(/[ \t]+#.*$/, "", v)
+		}
+		print key "=" v
+	}' "$1"
+}
+
 # Hodnoty, které obálky skládají do příkazu docker, musí mít bezpečný tvar - nezáleží na tom,
 # jestli přišly z .env, nebo z prostředí (sudo -E). Mezera nebo dvojtečka by z hodnoty udělala
 # další volbu docker (-u 0 --privileged) nebo jiný mount.

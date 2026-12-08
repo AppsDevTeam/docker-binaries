@@ -97,6 +97,11 @@ leží v `PROJECT_ROOT`, který volající vlastní; do 3.26 celý `PROJECT_ROOT
 Proměnné z `.env` dostane kontejner přes `--env-file`, ale soubor `.env` v pracovním adresáři je
 překrytý prázdným - kód, který by `.env` četl jako soubor, ho uvnitř nenajde.
 
+`de`, `dr` i `composer` předávají `.env` s hodnotami jako `env_file` docker compose (od 4.0.1): uvozovky kolem
+hodnoty, `export` a komentář za hodnotou bez uvozovek pryč, `"…"` s `\"` a `\\`, při opakování platí poslední
+výskyt; `$VAR` se nerozvádí. Docker `--env-file` sám uvozovky nechává v hodnotě - `DSN='mysql:…'` dostala
+konzole s uvozovkami, zatímco web přes compose bez nich.
+
 Jméno image `${PROJECT_NAME}_<image>` odpovídá docker compose v1; compose v2 pojmenovává image
 `<projekt>-<služba>`, takže s projekty na compose v2 `dr` image nenajde.
 

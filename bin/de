@@ -46,5 +46,13 @@ for i in ${!envs[@]}; do
 	env_opts+=(--env="${envs[$i]}")
 done
 
+# .env do kontejneru jako env_file docker compose: uvozovky kolem hodnoty, `export` a komentář za hodnotou
+# bez uvozovek pryč - docker --env-file je nechává v hodnotě (DSN 'mysql:… dostal PDO jako ovladač 'mysql,
+# web přes compose fungoval, konzole přes de ne). $VAR se nerozvádí, stejně jako dřív. Dočasný soubor, ne
+# --env: hodnoty (secrets) by byly v argumentech procesu vidět v ps.
+env_file=$(mktemp) || exit 1
+trap 'rm -f "$env_file"' EXIT
+adt_env_normalize "$REALPATH/.env" > "$env_file" || exit 1
+
 # -i: aby se předal STDIN, například kvůli `php -R`
-docker exec -i ${USE_TTY} "${env_opts[@]}" --env-file="$REALPATH/.env" -w "$CONTAINER_PROJECT_ROOT" "${PROJECT_NAME}_${CONTAINER_NAME}" "$@"
+docker exec -i ${USE_TTY} "${env_opts[@]}" --env-file="$env_file" -w "$CONTAINER_PROJECT_ROOT" "${PROJECT_NAME}_${CONTAINER_NAME}" "$@"
