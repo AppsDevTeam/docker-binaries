@@ -94,7 +94,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/user"
 
 # Pod sudo smí účet pracovat jen s kontejnery vlastního projektu: PROJECT_NAME (z .env volajícího
 # nebo z prostředí) musí být jeho účet. Výjimka pro administrátory (sudo, wheel, admin) a roota.
-# Kontejner nebo image patří compose projektu PROJECT_NAME (dupd i adt/make spouští compose s -p <projekt>):
+# Kontejner nebo image patří compose projektu PROJECT_NAME (compose spuštěný s -p <projekt>):
 # název <projekt>_<služba> nestačí, projekt foo by přes službu "bar_php" sáhl na foo_bar_php projektu foo_bar.
 adt_require_own_object() { # container|image, název
 	local project

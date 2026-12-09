@@ -24,8 +24,7 @@ case "$1" in
 esac
 
 # Skripty balíčků (install i build) vidí jen adresář, kde yarn běží, bez jeho secrets, a cache Yarnu -
-# ne celý PROJECT_ROOT: na serveru je to domovský adresář účtu s ~/.ssh (klíč k produkčním secrets),
-# ~/docker/.env a .env všech releasů.
+# ne celý PROJECT_ROOT: může v něm ležet víc secrets (SSH klíče, .env dalších verzí aplikace).
 adt_own_project_subdir .yarn
 adt_hide_secrets /usr/src/app
 

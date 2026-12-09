@@ -19,12 +19,11 @@ Na hostu jde povolit v sudoers bez hesla (`sudo -E composer ...`, stejně jako `
 `PHP_IMAGE` musí být jen verze, revize a volitelně datum, zbytek názvu image je pevný.
 Omezení kontejneru jako u `dr` níže.
 
-Do kontejneru jde jen adresář, ve kterém composer běží (na serveru release), a `PROJECT_ROOT/.composer`
+Do kontejneru jde jen adresář, ve kterém composer běží, a `PROJECT_ROOT/.composer`
 jako `COMPOSER_HOME` (`/composer`): ten jen pro čtení, zapisovat jde jen do cache
 `PROJECT_ROOT/.composer/cache` (sdílená mezi releasy; chybějící se založí pod volajícím, symlink mimo
-`PROJECT_ROOT` nebo cizí vlastník = chyba). Do 3.26 to byl celý `PROJECT_ROOT` - na serveru deploy root
-se všemi releasy a jejich `.env` (adt/make předává `PROJECT_ROOT=…/project`), bez adt/make domovský
-adresář účtu s `~/.ssh` a `~/docker/.env`. `.env`, `.composer` a `.ssh` pracovního adresáře jsou
+`PROJECT_ROOT` nebo cizí vlastník = chyba). Do 3.26 to byl celý `PROJECT_ROOT`
+i se secrets, které v něm leží mimo pracovní adresář. `.env`, `.composer` a `.ssh` pracovního adresáře jsou
 překryté jako u yarn. Z prostředí jde do kontejneru jen `COMPOSER_*` (z `.env` nebo z prostředí
 volajícího, jménem, kromě `COMPOSER_HOME`, `COMPOSER_CACHE_DIR` a `COMPOSER_RUNTIME_BIN_DIR`), ne
 `.env` projektu ani zbytek prostředí - deploy (make) exportuje celý dešifrovaný `.env` releasu.
@@ -47,14 +46,13 @@ instalace a build běží v běžné síti dockeru, takže skripty balíčků ne
 Do kontejneru jde jen adresář, ve kterém yarn běží (`/usr/src/app`), a cache Yarnu
 `PROJECT_ROOT/.yarn` (`/usr/src/project/.yarn`, sdílená mezi releasy; chybějící se založí pod
 volajícím, symlink mimo `PROJECT_ROOT` nebo cizí vlastník = chyba). Do 3.25 to byl celý
-`PROJECT_ROOT` - na serveru domovský adresář účtu s `~/.ssh`, `~/docker/.env` a `.env` všech
-releasů, lokálně kořen repozitáře. `.env`, `.composer` a `.ssh` v adresáři volajícího jsou
+`PROJECT_ROOT` i se secrets, které v něm leží mimo pracovní adresář. `.env`, `.composer` a `.ssh` v adresáři volajícího jsou
 v kontejneru překryté prázdným souborem / tmpfs, takže install ani build skripty balíčků
 secrets projektu nepřečtou. Kontejner běží bez capabilities a s `no-new-privileges`.
 
 `YARN_ENABLE_SCRIPTS` a `YARN_ENABLE_IMMUTABLE_INSTALLS` z prostředí volajícího jdou do
-kontejneru jménem a mají přednost před `.yarnrc.yml` projektu - deploy receptu adt/docker-deployer
-(>= 1.34) jimi na serveru vypíná install skripty a vynucuje instalaci přesně podle lockfilu.
+kontejneru jménem a mají přednost před `.yarnrc.yml` projektu - deploy jimi může vypnout install
+skripty a vynutit instalaci přesně podle lockfilu.
 Balíček, který skript opravdu potřebuje, se povolí v `package.json` projektu
 (`"dependenciesMeta": {"<balíček>": {"built": true}}`), to platí i při vypnutých skriptech.
 
@@ -78,6 +76,20 @@ SOPS bez sítě, do kontejneru jdou jen `~/.ssh/id_ed25519` a `~/.ssh/id_rsa` (r
 v kontejneru (bez tty) neodemkne, dešifrování selže: odemčenou kopii předá `SOPS_AGE_SSH_PRIVATE_KEY_FILE`
 (dělá ji `bin/sops-unlocked` z adt/make, heslo jednou na celý `make config` / `make secrets-decrypt`),
 obálka pak připojí jen ten soubor. Pod sudo se proměnná ignoruje.
+
+## de
+
+`docker exec` do běžícího kontejneru projektu `${PROJECT_NAME}_<služba>`, přes něj jdou i `php`, `mysql`
+a `mysqldump`:
+
+```
+de php bin/console cache:clear
+```
+
+Pracovní adresář v kontejneru je adresář volajícího přeložený přes bind mount kontejneru, pod kterým
+leží (`<zdroj mountu>/releases/27` → `<cíl mountu>/releases/27`); mimo mounty `/var/www/html`.
+Přebije ho `CONTAINER_PROJECT_ROOT` v `.env`. `.env` jde do kontejneru přes dočasný soubor
+`/tmp/adt-env.*` (0600, po skončení příkazu se smaže), hodnoty tak nejsou vidět v argumentech procesu.
 
 ## dr
 
@@ -114,7 +126,7 @@ Proces v kontejneru tedy nikdy neběží pod nikým jiným než pod tím, kdo ob
 `dr` a `composer` (s `PHP_IMAGE`) navíc odmítnou běžet jako root bez sudo.
 
 Obálky, které pracují s kontejnery projektu podle `PROJECT_NAME` (`de`, `dr`, `redis-cli`,
-`keydb-cli`, `pure-pw` a přes `de` i `php`, `mysql`, `mysqldump`), pod sudo vyžadují
+`keydb-cli` a přes `de` i `php`, `mysql`, `mysqldump`), pod sudo vyžadují
 `PROJECT_NAME` = `SUDO_USER` (`adt_require_own_project` v `include/env`; výjimka pro administrátory
 ve skupině `sudo`, `wheel` nebo `admin`), takže účet projektu nesahá do cizích kontejnerů. `de` a `dr`
 navíc ověří label `com.docker.compose.project` kontejneru / image (projekt `foo` by jinak přes službu
