@@ -10,8 +10,7 @@
 # stejnou verzi PHP.
 #
 # Bezpečnost (sudoers bez hesla) viz include/run. Volající si nemůže vybrat image:
-# PHP_IMAGE musí být jen verze, revize a volitelně datum, zbytek názvu je pevný a do
-# appsdevteam/php pushuje jen CI repa docker-php.
+# PHP_IMAGE musí být jen verze, revize a volitelně datum, zbytek názvu je pevný.
 #
 # Bez PHP_IMAGE původní chování: composer v běžícím PHP kontejneru projektu (`de php`),
 # pro projekty na starších revizích, které composer v runtime ještě mají.
@@ -21,7 +20,7 @@ path=$(dirname "$(readlink "$0" || echo "$0")")/..
 php_image=${PHP_IMAGE-$(sed -n 's/^PHP_IMAGE=//p' .env 2>/dev/null | tail -n 1 | tr -d "\"'")}
 
 if [ -z "$php_image" ]; then
-	# COMPOSER_HOME přes env v kontejneru: `envs` include/env v de vždy vynuluje (SEC-002, 3.16) -
+	# COMPOSER_HOME přes env v kontejneru: `envs` include/env v de vždy vynuluje (od 3.16) -
 	# composer pak běžel s HOME=/, bez auth.json k privátním repům
 	exec de php env COMPOSER_HOME=/var/www/html/.composer php -d "disable_functions=exec,passthru,shell_exec,system,popen,parse_ini_file,show_source,pcntl_exec" /usr/local/bin/composer "$@"
 fi

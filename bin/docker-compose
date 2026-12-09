@@ -1,7 +1,0 @@
-#!/bin/bash
-
-path=$(dirname "$(readlink "$0" || echo "$0")")/..
-
-source "$path/include/env"
-
-docker compose -p "$RUN_USER" -f docker-compose.yml -f "docker-compose.${STAGE}.yml" "$@"
