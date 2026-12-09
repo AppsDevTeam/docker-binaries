@@ -49,7 +49,7 @@ adt_run_check() {
 }
 
 adt_run() {
-	local use_tty env_opts i
+	local use_tty env_opts i env_file
 	use_tty=
 	test -t 0 && use_tty="-t"
 
@@ -59,13 +59,16 @@ adt_run() {
 		for i in "${!envs[@]}"; do
 			env_opts+=(--env="${envs[$i]}")
 		done
-		env_opts+=(--env-file="$REALPATH/.env")
+		# hodnoty jako env_file compose (adt_env_normalize v include/env), dočasný soubor smaže konec funkce
+		env_file=$(mktemp) || exit 1
+		adt_env_normalize "$REALPATH/.env" > "$env_file" || { rm -f "$env_file"; exit 1; }
+		env_opts+=(--env-file="$env_file")
 	fi
 
 	adt_hide_secrets "$ADT_CONTAINER_WORKDIR"
 
-	# -i: aby se předal STDIN
-	exec docker run --rm -i ${use_tty} \
+	# -i: aby se předal STDIN. Bez exec - po skončení se maže dočasný soubor s proměnnými
+	docker run --rm -i ${use_tty} \
 		--pull="$pull" \
 		-u "$RUN_UID:$RUN_GID" \
 		--cap-drop ALL \
@@ -79,4 +82,7 @@ adt_run() {
 		"${run_opts[@]}" \
 		-w "$ADT_CONTAINER_WORKDIR" \
 		"$image" "$@"
+	local rc=$?
+	[ -z "$env_file" ] || rm -f "$env_file"
+	exit $rc
 }
