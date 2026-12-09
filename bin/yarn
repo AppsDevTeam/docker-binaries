@@ -27,6 +27,7 @@ esac
 # ne celý PROJECT_ROOT: může v něm ležet víc secrets (SSH klíče, .env dalších verzí aplikace).
 adt_own_project_subdir .yarn
 adt_hide_secrets /usr/src/app
+adt_yarnrc_env
 
 docker run --rm -i ${USE_TTY} -u "$RUN_UID:$RUN_GID" \
     --cap-drop ALL --security-opt no-new-privileges \
@@ -36,7 +37,7 @@ docker run --rm -i ${USE_TTY} -u "$RUN_UID:$RUN_GID" \
     "${ADT_HIDE[@]}" \
     -w /usr/src/app \
     ${NETWORK:-} \
-    ${FONTAWESOME_NPM_TOKEN:+--env FONTAWESOME_NPM_TOKEN} \
+    "${ADT_YARNRC_ENV[@]}" \
     ${YARN_ENABLE_SCRIPTS:+--env YARN_ENABLE_SCRIPTS} \
     ${YARN_ENABLE_IMMUTABLE_INSTALLS:+--env YARN_ENABLE_IMMUTABLE_INSTALLS} \
     "node:${NODE_VERSION:-current}" \

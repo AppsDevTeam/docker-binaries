@@ -56,9 +56,10 @@ skripty a vynutit instalaci přesně podle lockfilu.
 Balíček, který skript opravdu potřebuje, se povolí v `package.json` projektu
 (`"dependenciesMeta": {"<balíček>": {"built": true}}`), to platí i při vypnutých skriptech.
 
-Token npm.fontawesome.com (FontAwesome Pro) nepatří do gitu: `.yarnrc.yml` projektu má
-`npmAuthToken: "${FONTAWESOME_NPM_TOKEN-}"` a obálka předá `FONTAWESOME_NPM_TOKEN` z `.env` projektu
-(zašifrovaný SOPSem) nebo z prostředí (proměnná CI) do kontejneru jménem, hodnota na příkazové řádce není.
+Token privátního registru nepatří do gitu: `.yarnrc.yml` projektu na něj odkazuje proměnnou
+(`npmAuthToken: "${NPM_REGISTRY_TOKEN-}"`). `yarn` i `yarn3` předají do kontejneru každou proměnnou, na kterou
+`.yarnrc.yml` odkazuje - z prostředí volajícího (CI) jménem, jinak z `.env` projektu přes dočasný soubor
+`/tmp/adt-env.*`. Hodnota není na příkazové řádce a zbytek `.env` do kontejneru nejde.
 
 Od 4.18 má Yarn přísnější výchozí hodnoty: `enableScripts: false` (balíčky při instalaci
 nespouštějí skripty), `npmMinimalAgeGate: 1440` (neinstaluje verze mladší než den - ochrana
