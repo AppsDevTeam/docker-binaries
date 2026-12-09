@@ -54,7 +54,7 @@ adt_own_project_subdir() {
 }
 
 # Volby docker run, které v kontejneru překryjí secrets v adresáři volajícího namountovaném na $1:
-# .env (dešifrované secrets projektu, na serveru produkční), .composer (auth.json s tokeny), .ssh.
+# .env (dešifrované secrets projektu), .composer (auth.json s tokeny), .ssh.
 # Install a build skripty npm balíčků je tak nepřečtou. Překrývá se jen to, co existuje - chybějící
 # cíl mountu by docker založil v adresáři volajícího jako root. Výsledek v poli ADT_HIDE.
 adt_hide_secrets() {

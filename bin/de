@@ -4,27 +4,6 @@ path=$(dirname "$(readlink "$0" || echo "$0")")/..
 
 source "$path/include/env"
 
-if [ -z "$CONTAINER_PROJECT_ROOT" ]; then
-  if [[ "$REALPATH" =~ ^/srv/$PROJECT_NAME/project ]]; then
-    # JEDEN PROJEKT NOVA STRUKTURA
-    # /srv/appsdevteam/project/releases/27
-    # /var/www/html/releases/27
-    # hostovskou cast cesty smazeme
-    CONTAINER_PROJECT_ROOT=$(sed "s|/srv/$PROJECT_NAME/project|/var/www/html|g" <<< "$REALPATH")
-  elif [[ "$REALPATH" =~ ^/srv/$PROJECT_NAME ]]; then
-    # JEDEN PROJEKT
-    # /srv/sz-crm/releases/27
-    # /var/www/html/releases/27
-    # hostovkou cast cesty nahradime za kontejnerovou
-    CONTAINER_PROJECT_ROOT=$(sed "s|/srv/$PROJECT_NAME|/var/www/html|g" <<< "$REALPATH")
-  else
-    # LOCALHOST
-    # /Users/thorewi/Development/php/knt.svet-zdravi.loc
-    # /var/www/html
-    CONTAINER_PROJECT_ROOT=/var/www/html
-  fi
-fi
-
 USE_TTY=
 test -t 0 && USE_TTY="-t"
 
@@ -38,6 +17,25 @@ fi
 adt_require_own_project
 adt_require_own_object container "${PROJECT_NAME}_${CONTAINER_NAME}"
 
+# Pracovní adresář v kontejneru = adresář volajícího přeložený přes bind mount kontejneru, pod kterým
+# leží (nejdelší zdroj vyhrává - vnořené mounty). Mimo mounty kořen aplikace.
+if [ -z "$CONTAINER_PROJECT_ROOT" ]; then
+	CONTAINER_PROJECT_ROOT=/var/www/html
+	mount_src=
+	while IFS=$'\t' read -r src dst; do
+		src=$(realpath "$src" 2>/dev/null) || continue
+		[ "$src" != / ] || continue
+		case "$REALPATH/" in
+			"$src"/*)
+				if [ ${#src} -gt ${#mount_src} ]; then
+					mount_src=$src
+					CONTAINER_PROJECT_ROOT=$dst${REALPATH#"$src"}
+				fi
+				;;
+		esac
+	done < <(docker container inspect -f '{{range .Mounts}}{{if eq .Type "bind"}}{{.Source}}{{"\t"}}{{.Destination}}{{"\n"}}{{end}}{{end}}' "${PROJECT_NAME}_${CONTAINER_NAME}" 2>/dev/null)
+fi
+
 # we have to cast string to array to properly work in docker command below
 IFS=$'\n' read -rd '' -a envs <<< "$envs"
 env_opts=()
@@ -50,7 +48,7 @@ done
 # bez uvozovek pryč - docker --env-file je nechává v hodnotě (DSN 'mysql:… dostal PDO jako ovladač 'mysql,
 # web přes compose fungoval, konzole přes de ne). $VAR se nerozvádí, stejně jako dřív. Dočasný soubor, ne
 # --env: hodnoty (secrets) by byly v argumentech procesu vidět v ps.
-env_file=$(mktemp) || exit 1
+env_file=$(mktemp /tmp/adt-env.XXXXXXXXXX) || exit 1
 trap 'rm -f "$env_file"' EXIT
 adt_env_normalize "$REALPATH/.env" > "$env_file" || exit 1
 

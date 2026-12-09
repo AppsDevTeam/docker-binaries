@@ -16,15 +16,14 @@
 #   - proces v kontejneru běží pod UID:GID volajícího (SUDO_UID/SUDO_GID), nikdy
 #     pod rootem - `-u` přebije i USER z image
 #   - mountuje se jen aktuální adresář, a jen když leží v PROJECT_ROOT, který volající
-#     vlastní (nedá se tedy podstrčit `PROJECT_ROOT=/`). Celý PROJECT_ROOT ne: na serveru
-#     je to domovský adresář účtu (~/.ssh s klíčem k produkčním secrets, ~/docker/.env)
-#     nebo deploy root se všemi releasy a jejich .env. .env, .composer a .ssh aktuálního
+#     vlastní (nedá se tedy podstrčit `PROJECT_ROOT=/`). Celý PROJECT_ROOT ne: může v něm
+#     ležet víc secrets (SSH klíče, .env dalších verzí aplikace). .env, .composer a .ssh aktuálního
 #     adresáře jsou v kontejneru překryté (adt_hide_secrets).
 #   - --cap-drop ALL, --security-opt no-new-privileges, --read-only (zápis jen do
 #     mountu a tmpfs /tmp), --pids-limit, bez host network/pid, bez docker socketu
 #
 # Pracovní adresář má v kontejneru stejnou cestu jako dřív při mountu celého PROJECT_ROOT:
-# PROJECT_ROOT → /var/www/html, podadresář zůstává (/srv/projekt/releases/27 →
+# PROJECT_ROOT → /var/www/html, podadresář zůstává (PROJECT_ROOT/releases/27 →
 # /var/www/html/releases/27), jen nad ním už nic z PROJECT_ROOT není.
 
 adt_run_check() {
@@ -60,7 +59,7 @@ adt_run() {
 			env_opts+=(--env="${envs[$i]}")
 		done
 		# hodnoty jako env_file compose (adt_env_normalize v include/env), dočasný soubor smaže konec funkce
-		env_file=$(mktemp) || exit 1
+		env_file=$(mktemp /tmp/adt-env.XXXXXXXXXX) || exit 1
 		adt_env_normalize "$REALPATH/.env" > "$env_file" || { rm -f "$env_file"; exit 1; }
 		env_opts+=(--env-file="$env_file")
 	fi

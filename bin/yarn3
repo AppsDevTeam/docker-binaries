@@ -16,6 +16,7 @@ test -t 0 && USE_TTY="-t"
 # Jen adresář volajícího bez secrets a cache Yarnu, ne celý PROJECT_ROOT - viz bin/yarn
 adt_own_project_subdir .yarn
 adt_hide_secrets /usr/src/app
+adt_yarnrc_env
 
 docker run --rm -i ${USE_TTY} -u "$RUN_UID:$RUN_GID" \
     --cap-drop ALL --security-opt no-new-privileges \
@@ -24,6 +25,7 @@ docker run --rm -i ${USE_TTY} -u "$RUN_UID:$RUN_GID" \
     -v "$REALPATH:/usr/src/app" \
     "${ADT_HIDE[@]}" \
     -w /usr/src/app \
+    "${ADT_YARNRC_ENV[@]}" \
     ${YARN_ENABLE_SCRIPTS:+--env YARN_ENABLE_SCRIPTS} \
     ${YARN_ENABLE_IMMUTABLE_INSTALLS:+--env YARN_ENABLE_IMMUTABLE_INSTALLS} \
     "node:${NODE_VERSION:-current}" \

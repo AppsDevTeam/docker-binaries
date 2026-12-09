@@ -35,7 +35,7 @@ $ENV_NAME=${!ENV_NAME}"
 		# patří volajícímu - export všeho by mu dovolil podstrčit rootu LD_PRELOAD, PATH,
 		# BASH_ENV apod.
 		case "$ENV_NAME" in
-			PROJECT_NAME|PROJECT_ROOT|CONTAINER_PROJECT_ROOT|NODE_VERSION|FONTAWESOME_NPM_TOKEN|COMPOSER_*)
+			PROJECT_NAME|PROJECT_ROOT|CONTAINER_PROJECT_ROOT|NODE_VERSION|COMPOSER_*)
 				.env -f "$PWD/.env" export $ENV_NAME ;;
 		esac
 	fi
@@ -76,6 +76,29 @@ adt_env_normalize() { # soubor
 	}' "$1"
 }
 
+# Proměnné, na které odkazuje .yarnrc.yml (${JMENO}, typicky token privátního registru), do kontejneru
+# Yarnu jménem: z prostředí volajícího, jinak z .env přes dočasný soubor - do procesu obálky se z .env
+# neexportují (běží i pod sudo). Volby docker run v poli ADT_YARNRC_ENV.
+adt_yarnrc_env() {
+	local names name from_dotenv=()
+	ADT_YARNRC_ENV=()
+	[ -f "$REALPATH/.yarnrc.yml" ] || return 0
+	names=$(grep -oE '\$\{[A-Za-z_][A-Za-z0-9_]*' "$REALPATH/.yarnrc.yml" | cut -c3- | sort -u)
+	for name in $names; do
+		if compgen -e | grep -qx "$name"; then
+			ADT_YARNRC_ENV+=(--env "$name")
+		else
+			from_dotenv+=("$name")
+		fi
+	done
+	[ ${#from_dotenv[@]} -gt 0 ] || return 0
+	ADT_YARNRC_ENV_FILE=$(mktemp /tmp/adt-env.XXXXXXXXXX) || exit 1
+	trap 'rm -f "$ADT_YARNRC_ENV_FILE"' EXIT
+	adt_env_normalize "$REALPATH/.env" | awk -v names=" ${from_dotenv[*]} " '{ i = index($0, "="); if (index(names, " " substr($0, 1, i - 1) " ")) print }' > "$ADT_YARNRC_ENV_FILE" || exit 1
+	[ -s "$ADT_YARNRC_ENV_FILE" ] && ADT_YARNRC_ENV+=(--env-file "$ADT_YARNRC_ENV_FILE")
+	return 0
+}
+
 # Hodnoty, které obálky skládají do příkazu docker, musí mít bezpečný tvar - nezáleží na tom,
 # jestli přišly z .env, nebo z prostředí (sudo -E). Mezera nebo dvojtečka by z hodnoty udělala
 # další volbu docker (-u 0 --privileged) nebo jiný mount.
@@ -94,7 +117,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/user"
 
 # Pod sudo smí účet pracovat jen s kontejnery vlastního projektu: PROJECT_NAME (z .env volajícího
 # nebo z prostředí) musí být jeho účet. Výjimka pro administrátory (sudo, wheel, admin) a roota.
-# Kontejner nebo image patří compose projektu PROJECT_NAME (dupd i adt/make spouští compose s -p <projekt>):
+# Kontejner nebo image patří compose projektu PROJECT_NAME (compose spuštěný s -p <projekt>):
 # název <projekt>_<služba> nestačí, projekt foo by přes službu "bar_php" sáhl na foo_bar_php projektu foo_bar.
 adt_require_own_object() { # container|image, název
 	local project
