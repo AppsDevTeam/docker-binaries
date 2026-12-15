@@ -1,0 +1,5 @@
+# Yarn 6 (yarnpkg/zpm) pro projekty s lockfilem Yarnu 6 - bin/yarn6 a dupd tool (server-management-scripts)
+# stahují binárku z GitHub release a ověřují ji proti těmhle součtům
+YARN6_VERSION=6.0.0-rc.24
+YARN6_SHA256_X86_64=466e500aeedc4f911cdc16e5f6385b692072e3f5763bb03f5b4f71a16b748649
+YARN6_SHA256_AARCH64=5e75a10eaa56a3693c776f1616ae32c3a0239764e42743d76aea6958e630d057

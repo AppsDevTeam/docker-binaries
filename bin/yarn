@@ -2,6 +2,11 @@
 
 path=$(dirname "$(readlink "$0" || echo "$0")")/..
 
+# Lockfile Yarnu 6 je JSON a Yarn 4 ho nepřečte
+if [ "$(head -c 1 yarn.lock 2>/dev/null)" = "{" ]; then
+	exec "$path/bin/yarn6" "$@"
+fi
+
 source "$path/include/env"
 source "$path/include/project-root"
 adt_require_own_project_root

@@ -29,6 +29,7 @@
         "bin/sops",
         "bin/wget",
         "bin/yarn",
-        "bin/yarn3"
+        "bin/yarn3",
+        "bin/yarn6"
     ]
 }
