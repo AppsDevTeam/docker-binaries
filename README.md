@@ -36,7 +36,8 @@ je ke stažení potřebuje. Nemůžou ho ale přepsat ani podstrčit `config.jso
 
 Yarn 4.18.1 (`lib/yarn-4.18.1.js`) v jednorázovém kontejneru `node:${NODE_VERSION:-current}`.
 Při každém spuštění se zkopíruje do `.yarn/yarn.cjs` projektu (`yarnPath` v `.yarnrc.yml`),
-verzi Yarnu tedy určuje tenhle balíček, ne projekt. `yarn3` je Yarn 3.2.0 pro starší projekty.
+verzi Yarnu tedy určuje tenhle balíček, ne projekt. `yarn3` je Yarn 3.2.0 pro starší projekty,
+`yarn6` Yarn 6 (viz níže).
 
 Yarn se spouští přes `node` (image Node 25+ už globální `yarn` ani corepack nemají). Síť hostu
 dostává jen dev server (`yarn dev`, `yarn watch` - prohlížeč na hostu ho čeká na `localhost`),
@@ -70,6 +71,26 @@ lockfile na verzi 10 a do `.yarnrc.yml` sám dopíše staré chování (`enableS
 komentáře. Doporučení: ty tři řádky smazat a ponechat je jen tehdy, když bez nich projekt
 nejde nainstalovat nebo sestavit (balíček opravdu potřebuje install skript nebo závislost
 z gitu) - pak ideálně cíleně (`dependenciesMeta.<balíček>.built: true`, konkrétní repozitář).
+
+### Yarn 6
+
+`yarn6` je Yarn 6 ([yarnpkg/zpm](https://github.com/yarnpkg/zpm), přepis v Rustu), zatím release
+candidate. Verze a sha256 binárek jsou v `lib/yarn6`. Binárka se při prvním spuštění stáhne
+z GitHub release v kontejneru, ověří se proti součtu a uloží do `PROJECT_ROOT/.yarn/v6/bin`. Global
+cache Yarnu 6 je v `.yarn/v6`, ne v `.yarn/cache`, protože cache Yarnu 4 má jiný formát. Kontejner,
+mounty a proměnné jsou stejné jako u `yarn`.
+
+Lockfile Yarnu 6 je JSON (`__metadata.version` 11) a Yarn 4 ho nepřečte. `yarn` proto projekt
+s takovým lockfilem pustí rovnou přes `yarn6`, takže make, CI ani deploy (`dupd tool` čte stejný
+`lib/yarn6`) se nemění. Projekt přejde na Yarn 6 jedním `yarn6 install`, který převede lockfile,
+a `yarnPath` v `.yarnrc.yml` pak není potřeba.
+
+Proč: Yarn 4 při plnění cache drží velké balíčky v paměti. Studený `yarn install` s `fontawesome-pro`
+(384 MB) měl 3,5 GB anon a v build kontejneru deploye s limitem 4 GB ho zabil OOM. Yarn 6 tutéž
+instalaci zvládne pod 1 GB a teplou za zlomek času.
+
+Nefunguje se Yarnem 6: JS pluginy Yarnu 4, tedy i `@cyclonedx/yarn-plugin-cyclonedx` v `make sbom`
+adt/make. Projekty s commitnutým SBOM (CRA) zatím zůstávají na Yarnu 4.
 
 ## sops
 

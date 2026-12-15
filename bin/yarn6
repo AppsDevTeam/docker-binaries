@@ -1,0 +1,62 @@
+#!/bin/bash
+
+path=$(dirname "$(readlink "$0" || echo "$0")")/..
+
+source "$path/include/env"
+source "$path/include/project-root"
+source "$path/lib/yarn6"
+adt_require_own_project_root
+
+# Binárka i global cache Yarnu 6 v PROJECT_ROOT/.yarn/v6 - stejný mount jako u yarn, ale vlastní adresář:
+# cache Yarnu 4 v .yarn/cache má jiný formát. Stahuje se v kontejneru, hostitel nepotřebuje curl ani unzip.
+command='set -e
+dir=/usr/src/project/.yarn/v6
+bin="$dir/bin/yarn-$YARN6_VERSION"
+if [ ! -x "$bin" ]; then
+	case $(uname -m) in
+		x86_64) sum=$YARN6_SHA256_X86_64 ;;
+		aarch64) sum=$YARN6_SHA256_AARCH64 ;;
+		*) echo "yarn6: architektura $(uname -m) není v lib/yarn6" >&2; exit 1 ;;
+	esac
+	mkdir -p "$dir/bin"
+	tmp=$(mktemp -d "$dir/bin/.download.XXXXXX")
+	trap "rm -rf \"$tmp\"" EXIT
+	curl -fsSL -o "$tmp/yarn.zip" "https://github.com/yarnpkg/zpm/releases/download/v$YARN6_VERSION/yarn-$(uname -m)-unknown-linux-musl.zip"
+	echo "$sum  $tmp/yarn.zip" | sha256sum -c --quiet
+	unzip -p "$tmp/yarn.zip" yarn-bin > "$tmp/yarn"
+	chmod 755 "$tmp/yarn"
+	mv "$tmp/yarn" "$bin"
+	rm -rf "$tmp"
+	trap - EXIT
+fi
+HOME=/tmp YARN_GLOBAL_FOLDER="$dir" exec "$bin" "$@"'
+
+USE_TTY=
+test -t 0 && USE_TTY="-t"
+
+# Síť hostu jen pro dev server - viz bin/yarn
+NETWORK=
+case "$1" in
+	dev|watch) NETWORK="--network host" ;;
+esac
+
+# Jen adresář volajícího bez secrets a cache Yarnu, ne celý PROJECT_ROOT - viz bin/yarn
+adt_own_project_subdir .yarn
+adt_hide_secrets /usr/src/app
+adt_yarnrc_env
+
+docker run --rm -i ${USE_TTY} -u "$RUN_UID:$RUN_GID" \
+    --cap-drop ALL --security-opt no-new-privileges \
+    -v "$ADT_SUBDIR:/usr/src/project/.yarn" \
+    -v "$REALPATH:/usr/src/app" \
+    "${ADT_HIDE[@]}" \
+    -w /usr/src/app \
+    ${NETWORK:-} \
+    "${ADT_YARNRC_ENV[@]}" \
+    --env "YARN6_VERSION=$YARN6_VERSION" \
+    --env "YARN6_SHA256_X86_64=$YARN6_SHA256_X86_64" \
+    --env "YARN6_SHA256_AARCH64=$YARN6_SHA256_AARCH64" \
+    ${YARN_ENABLE_SCRIPTS:+--env YARN_ENABLE_SCRIPTS} \
+    ${YARN_ENABLE_IMMUTABLE_INSTALLS:+--env YARN_ENABLE_IMMUTABLE_INSTALLS} \
+    "node:${NODE_VERSION:-current}" \
+    bash -c "$command" bash "$@"
