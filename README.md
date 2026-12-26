@@ -2,8 +2,8 @@ docker-binaries
 
 ## composer
 
-Composer projektu. S `PHP_IMAGE` v `.env` (tag appsdevteam/php bez varianty: verze a
-revize, doporučeně i neměnné datum buildu, např. `PHP_IMAGE=8.5.12-5-20261105`) běží
+Composer projektu. S `PHP_IMAGE` v `.env` (tag appsdevteam/php bez varianty: řada `<minor>-<revize>`,
+např. `PHP_IMAGE=8.5-15`, nebo přesné vydání `8.5.12-5-20261105`) běží
 v jednorázovém kontejneru nad sdíleným image `appsdevteam/php:${PHP_IMAGE}-composer` - image si stáhne sám, projekt ho nebuildí
 ani netaguje. Stejnou `PHP_IMAGE` má projekt ve `FROM` svého Dockerfile, takže composer
 i runtime mají vždy stejnou verzi PHP.
@@ -16,7 +16,8 @@ Bez `PHP_IMAGE` původní chování: composer v běžícím PHP kontejneru proje
 pro projekty na starších revizích appsdevteam/php, které composer v runtime ještě mají.
 
 Na hostu jde povolit v sudoers bez hesla (`sudo -E composer ...`, stejně jako `de`):
-`PHP_IMAGE` musí být jen verze, revize a volitelně datum, zbytek názvu image je pevný.
+`PHP_IMAGE` musí být jen řada, nebo verze, revize a volitelně datum, zbytek názvu image je pevný.
+Řada je plovoucí tag: chybějící image si obálka stáhne, staženou kopii obnovuje `make docker-upd` (adt/make).
 Omezení kontejneru jako u `dr` níže.
 
 Do kontejneru jde jen adresář, ve kterém composer běží, a `PROJECT_ROOT/.composer`
