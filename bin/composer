@@ -2,15 +2,15 @@
 #
 # composer - composer projektu.
 #
-# S PHP_IMAGE v .env (tag appsdevteam/php bez varianty: verze a revize, doporučeně i datum
-# buildu, např. `PHP_IMAGE=8.5.12-5-20261105`) běží v jednorázovém kontejneru nad sdíleným
-# image appsdevteam/php:${PHP_IMAGE}-composer (repo AppsDevTeam/docker-php): od revize 5
-# runtime image composer nemá. Image si stáhne sám, projekt ho nebuildí ani netaguje.
+# S PHP_IMAGE v .env (tag appsdevteam/php bez varianty: řada `8.5-15`, nebo přesné vydání
+# `8.5.12-5-20261105`) běží v jednorázovém kontejneru nad sdíleným image
+# appsdevteam/php:${PHP_IMAGE}-composer (repo AppsDevTeam/docker-php): od revize 5 runtime image
+# composer nemá. Image si stáhne sám, projekt ho nebuildí ani netaguje.
 # Stejná PHP_IMAGE je ve FROM Dockerfile projektu, takže composer i runtime mají vždy
 # stejnou verzi PHP.
 #
 # Bezpečnost (sudoers bez hesla) viz include/run. Volající si nemůže vybrat image:
-# PHP_IMAGE musí být jen verze, revize a volitelně datum, zbytek názvu je pevný.
+# PHP_IMAGE musí být jen řada (minor a revize), nebo verze, revize a volitelně datum, zbytek názvu je pevný.
 #
 # Bez PHP_IMAGE původní chování: composer v běžícím PHP kontejneru projektu (`de php`),
 # pro projekty na starších revizích, které composer v runtime ještě mají.
@@ -25,8 +25,8 @@ if [ -z "$php_image" ]; then
 	exec de php env COMPOSER_HOME=/var/www/html/.composer php -d "disable_functions=exec,passthru,shell_exec,system,popen,parse_ini_file,show_source,pcntl_exec" /usr/local/bin/composer "$@"
 fi
 
-if ! [[ "$php_image" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+(-[0-9]{8})?$ ]]; then
-	echo "composer: PHP_IMAGE=$php_image není ve tvaru <verze PHP>-<revize>[-<YYYYMMDD>] (např. 8.5.12-5-20261105)" >&2
+if ! [[ "$php_image" =~ ^[0-9]+\.[0-9]+(-[0-9]+|\.[0-9]+-[0-9]+(-[0-9]{8})?)$ ]]; then
+	echo "composer: PHP_IMAGE=$php_image není řada <minor>-<revize> (např. 8.5-15) ani <verze PHP>-<revize>[-<YYYYMMDD>] (např. 8.5.12-5-20261105)" >&2
 	exit 1
 fi
 
@@ -36,6 +36,7 @@ source "$path/include/run"
 adt_run_check
 
 image="appsdevteam/php:${php_image}-composer"
+# řada je plovoucí tag, staženou kopii obnovuje `make docker-upd`
 pull=missing
 
 # Skripty a pluginy balíčků (allow-plugins, post-install-cmd a kód vendoru, který spouští) běží
